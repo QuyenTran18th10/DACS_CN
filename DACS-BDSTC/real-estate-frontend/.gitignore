@@ -25,3 +25,9 @@ yarn-error.log*
 # Bỏ qua các thư mục chứa file quy hoạch và data lớn
 public/quyhoach/
 public/data/
+
+node_modules/
+.env
+dist/
+build/
+.DS_Store
