@@ -1,0 +1,220 @@
+-- Thiết lập MySQL: Bật Event Scheduler cho Event dọn dẹp OTP
+SET GLOBAL event_scheduler = ON;
+
+-- 1. TẠO CƠ SỞ DỮ LIỆU
+CREATE DATABASE IF NOT EXISTS QUANLYTHUEMUABANNHADAT
+CHARACTER SET utf8mb4 
+COLLATE utf8mb4_unicode_ci;
+
+USE QUANLYTHUEMUABANNHADAT;
+
+-- ============================================================
+-- 2. BẢNG NGƯỜI DÙNG (NGUOIDUNG)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS NGUOIDUNG (
+    MaNgDung INT AUTO_INCREMENT PRIMARY KEY,
+    TenDangNhap VARCHAR(50) NOT NULL,
+    Email VARCHAR(100) NOT NULL UNIQUE,
+    MatKhau VARCHAR(255) NULL,
+    SDT VARCHAR(15),
+    DiaChi TEXT,
+    LoaiTaiKhoan ENUM('thường', 'môi giới', 'chủ đầu tư', 'admin') DEFAULT 'thường',
+    HoTen VARCHAR(100),
+    AnhDaiDien VARCHAR(255),
+    MoTaBanThan TEXT,
+    TrangThai ENUM('hoạt động', 'khóa', 'chờ xác thực') DEFAULT 'chờ xác thực',
+    GoogleId VARCHAR(255) UNIQUE,
+    NgayTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NgayCapNhat DATETIME ON UPDATE CURRENT_TIMESTAMP,
+    LastSeen DATETIME,
+    KEY idx_google_id (GoogleId),
+    CONSTRAINT chk_auth_method CHECK (MatKhau IS NOT NULL OR GoogleId IS NOT NULL)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 3. BẢNG LOẠI NHÀ ĐẤT (LOAINHADAT)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS LOAINHADAT (
+    MaLoaiND INT AUTO_INCREMENT PRIMARY KEY,
+    TenLoaiND VARCHAR(100) NOT NULL UNIQUE,
+    MoTa TEXT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 4. BẢNG THÔNG TIN NHÀ ĐẤT (THONGTINNHADAT)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS THONGTINNHADAT (
+    MaTTND INT AUTO_INCREMENT PRIMARY KEY,
+    MaNgDung INT NOT NULL,
+    TieuDe VARCHAR(255) NOT NULL,
+    MoTa TEXT,
+    MaLoaiND INT NOT NULL,
+    Gia DECIMAL(15,2) NOT NULL,
+    DienTich DECIMAL(10,2) NOT NULL,
+    DiaChi VARCHAR(255) NOT NULL,
+    SoLuotXem INT UNSIGNED DEFAULT 0,
+    TrangThai ENUM('đang bán', 'cho thuê', 'đã bán', 'đã cho thuê') DEFAULT 'đang bán',
+    TrangThaiXacThuc ENUM('chưa xác thực', 'chờ xác thực', 'đã xác thực', 'từ chối') DEFAULT 'chưa xác thực',
+    GoogleMapIframe TEXT,
+    NgayTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NgayCapNhat DATETIME ON UPDATE CURRENT_TIMESTAMP,
+    ToaDoVN2000 TEXT COMMENT 'JSON array các điểm tọa độ VN2000 [{x, y}, ...]',
+    MuiChieu VARCHAR(20) COMMENT 'Múi chiếu VN2000 (VD: 104°45, 107°00)',
+    GPS_Lat DECIMAL(10,8) COMMENT 'GPS Latitude (WGS84)',
+    GPS_Lng DECIMAL(11,8) COMMENT 'GPS Longitude (WGS84)',
+    VideoThuaDat VARCHAR(255) COMMENT 'Đường dẫn video thửa đất',
+    KEY idx_property_price (Gia),
+    KEY idx_property_area (DienTich),
+    KEY idx_property_user (MaNgDung),
+    KEY idx_property_loai (MaLoaiND),
+    KEY idx_gps_coordinates (GPS_Lat, GPS_Lng),
+    KEY idx_mui_chieu (MuiChieu),
+    KEY idx_verification_status (TrangThaiXacThuc),
+    CONSTRAINT fk_thongtinnhadat_nguoidung FOREIGN KEY (MaNgDung) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE,
+    CONSTRAINT fk_thongtinnhadat_loainhadat FOREIGN KEY (MaLoaiND) REFERENCES LOAINHADAT(MaLoaiND) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 5. BẢNG THÔNG TIN XÁC THỰC (THONGTINXACTHUC)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS THONGTINXACTHUC (
+    MaXacThuc INT AUTO_INCREMENT PRIMARY KEY,
+    MaTTND INT NOT NULL,
+    CoSoDoSoHong BOOLEAN DEFAULT FALSE,
+    DaCungCapBanChup BOOLEAN DEFAULT FALSE,
+    DungDiaChi BOOLEAN DEFAULT FALSE,
+    BDSTonTaiDungDiaChi BOOLEAN DEFAULT FALSE,
+    DungHinhAnhDacDiem BOOLEAN DEFAULT FALSE,
+    DaDoiChieuVoiSoDo BOOLEAN DEFAULT FALSE,
+    CoGiayXacNhanKhongTraanhChap BOOLEAN DEFAULT FALSE,
+    DaKiemTraQuyHoach BOOLEAN DEFAULT FALSE,
+    CamKetCapNhatDinhKy BOOLEAN DEFAULT FALSE,
+    FileSoDo VARCHAR(255),
+    VideoXacThuc VARCHAR(255),
+    FileGiayXacNhan VARCHAR(255),
+    FileQuyHoach VARCHAR(255),
+    GhiChuNguoiBan TEXT,
+    NgayGui DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NgayXacThuc DATETIME,
+    NguoiXacThuc INT,
+    GhiChuAdmin TEXT,
+    KEY idx_verification_property (MaTTND),
+    KEY idx_verification_date (NgayGui),
+    CONSTRAINT fk_thongtinxacthuc_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE CASCADE,
+    CONSTRAINT fk_thongtinxacthuc_verifier FOREIGN KEY (NguoiXacThuc) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 6. BẢNG HÌNH ẢNH BĐS (HINHANHBDS)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS HINHANHBDS (
+    MaHA INT AUTO_INCREMENT PRIMARY KEY,
+    MaTTND INT NOT NULL,
+    DuongDanAnh VARCHAR(255) NOT NULL,
+    MoTaAnh VARCHAR(255),
+    CONSTRAINT fk_hinhanhbds_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 7. BẢNG HÌNH ẢNH GIẤY TỜ (HINHANHGIAYTO)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS HINHANHGIAYTO (
+    MaHAGT INT AUTO_INCREMENT PRIMARY KEY,
+    MaTTND INT NOT NULL,
+    DuongDanAnh VARCHAR(255) NOT NULL,
+    LoaiGiayTo ENUM('sổ đỏ', 'trích đo địa chính', 'phiếu xác nhận đo đạc', 'khác') DEFAULT 'khác',
+    MoTaAnh VARCHAR(255),
+    NgayTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_giayto_property (MaTTND),
+    CONSTRAINT fk_hinhanhgiayto_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Bảng lưu trữ hình ảnh giấy tờ pháp lý (sổ đỏ, trích đo, v.v.)';
+
+-- ============================================================
+-- 8. BẢNG YÊU THÍCH (YEUTHICH)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS YEUTHICH (
+    MaYT INT AUTO_INCREMENT PRIMARY KEY,
+    MaNgDung INT NOT NULL,
+    MaTTND INT NOT NULL,
+    NgayTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    GhiChu VARCHAR(255),
+    KEY idx_yeuthich_user (MaNgDung),
+    KEY idx_yeuthich_property (MaTTND),
+    UNIQUE KEY unique_user_favorite (MaNgDung, MaTTND),
+    CONSTRAINT fk_yeuthich_user FOREIGN KEY (MaNgDung) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE,
+    CONSTRAINT fk_yeuthich_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 9. BẢNG TIN NHẮN (TINNHAN)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS TINNHAN (
+    MaTN INT AUTO_INCREMENT PRIMARY KEY,
+    MaNgMua INT NOT NULL,
+    MaNgBan INT NOT NULL,
+    MaTTND INT,
+    NoiDung TEXT NOT NULL,
+    TrangThaiDoc BOOLEAN DEFAULT FALSE,
+    NgayGui DATETIME DEFAULT CURRENT_TIMESTAMP,
+    HinhAnh VARCHAR(255) COMMENT 'Đường dẫn hình ảnh đính kèm',
+    Video VARCHAR(255) COMMENT 'Đường dẫn video đính kèm',
+    ReplyTo TEXT COMMENT 'Nội dung tin nhắn đang reply',
+    TrangThaiGui ENUM('pending', 'sent', 'delivered', 'seen') DEFAULT 'sent' COMMENT 'Trạng thái gửi tin nhắn',
+    CONSTRAINT fk_tinnhan_buyer FOREIGN KEY (MaNgMua) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE,
+    CONSTRAINT fk_tinnhan_seller FOREIGN KEY (MaNgBan) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE,
+    CONSTRAINT fk_tinnhan_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 10. BẢNG LỊCH SỬ XEM (LICHSUXEM)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS LICHSUXEM (
+    MaLichSu INT AUTO_INCREMENT PRIMARY KEY,
+    MaNgDung INT NOT NULL,
+    MaTTND INT NOT NULL,
+    NgayXem DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_user_property (MaNgDung, MaTTND),
+    CONSTRAINT fk_lichsuxem_user FOREIGN KEY (MaNgDung) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE,
+    CONSTRAINT fk_lichsuxem_property FOREIGN KEY (MaTTND) REFERENCES THONGTINNHADAT(MaTTND) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 11. BẢNG GIAO DỊCH (GIAODICH)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS GIAODICH (
+    MaGD INT AUTO_INCREMENT PRIMARY KEY,
+    MaNgDung INT NOT NULL,
+    OrderId VARCHAR(100) NOT NULL UNIQUE,
+    TransId VARCHAR(100),
+    Amount DECIMAL(15,2) NOT NULL,
+    OrderInfo TEXT,
+    UpgradeType VARCHAR(50),
+    TrangThai ENUM('PENDING', 'SUCCESS', 'FAILED', 'CANCELLED') DEFAULT 'PENDING',
+    NgayTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    NgayCapNhat DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_giaodich_user FOREIGN KEY (MaNgDung) REFERENCES NGUOIDUNG(MaNgDung) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 12. BẢNG OTP (OTP)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS OTP (
+    MaOTP INT AUTO_INCREMENT PRIMARY KEY,
+    Email VARCHAR(100) NOT NULL,
+    OTPCode VARCHAR(6) NOT NULL,
+    ThoiGianTao DATETIME DEFAULT CURRENT_TIMESTAMP,
+    ThoiGianHetHan DATETIME NOT NULL,
+    DaSuDung BOOLEAN DEFAULT FALSE,
+    KEY idx_email (Email),
+    KEY idx_otp_code (OTPCode),
+    KEY idx_expiry (ThoiGianHetHan)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 13. EVENT DỌN DẸP OTP HẾT HẠN
+-- ============================================================
+CREATE EVENT IF NOT EXISTS delete_expired_otp
+ON SCHEDULE EVERY 1 DAY
+STARTS CURRENT_TIMESTAMP
+DO
+    DELETE FROM OTP WHERE ThoiGianHetHan < NOW();
